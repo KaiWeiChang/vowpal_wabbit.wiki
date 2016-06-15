@@ -16,72 +16,37 @@ observed that exposing information from related predictions (i.e. adjacent lette
 Furthermore, optimizing a joint loss function can improve the gracefulness of error recovery. 
 Despite these advantages, it is empirically common to build independent predictors, because they are simpler to implement and faster to run. The goal of L2S sub-system is to make structured prediction algorithms as easy and fast as possible to program and to compute. Specifically, the L2S sub-system works as a compiler. A developer need only code desired test time behavior. Then, the compiler automatically translates the decoding function and labeled data into updates of the learning model, which learns to avoid compounding errors and makes a sequence of coherent decisions.
 
-### System Architecture
-The system provides two library functions, PREDICT(...) and LOSS(...). We explain the functionality of these two library functions using the following code for a part of speech tagger (or generic sequence labeler) under Hamming loss.
+### System architecture and Background
+We first describe the system architecture in an abstract fashion. More details will be shown later. The system provides two library functions, `PREDICT(...)` and `LOSS(...)`. We explain the functionality of these two library functions using the following code for a part of speech tagger (or generic sequence labeler) under Hamming loss.
 
-    void run(Search::search& sch, vector<example*>& ec)
-    { Search::predictor P(sch, (ptag)0);
-      for (size_t i=0; i<ec.size(); i++)
-      { action oracle     = ec[i]->l.multi.label;
-        size_t prediction = P.set_tag((ptag)i+1).set_input(*ec[i]).set_oracle(oracle).set_condition_range((ptag)i, sch.get_history_length(), 'p').predict();
+    Def MYRUN(X): % for sequence tagging, X: input sequence, Y: output
+    1: Y ← []
+    2: for t = 1 to LEN(X) do
+    3: ref ← X[t].true_label
+    4: Y[t] ← PREDICT(x=examples[t], y=ref , tag=t, condition=[1:t-1])
+    5: LOSS(number of Y[t] != X[t].true_label)
+    6: return Y
 
-        if (sch.output().good())
-          sch.output() << sch.pretty_label((uint32_t)prediction) << ' ';
-      }
-    }
+The algorithm takes as input a sequence of examples (e.g., words), and predicts the meaning of each element in
+turn. The i-th prediction depends on previous predictions.  The function `PREDICT(...)` returns individual predictions based on x while `LOSS(...)` allows the declaration of an arbitrary loss for the point set of predictions. The
+`LOSS(...)` function and the reference y inputted to `PREDICT(...)` are only used in the training phase and it has no effect in the test phase. This single library interface is sufficient for both testing and training, when augmented to include label “advice” from a training set as a reference decision (by the parameter y). This means that a developer only has to specify the desired test time behavior and gets training with minor additional decoration. As we mentioned, the underlying system works as a credit assignment compiler to translate the user-specified decoding function and labeled data into updates of the learning model. How can you learn a good PREDICT function given just an imperative program like Algorithm 1? It is essential to run the `MYRUN(...)` function many times, “trying out” different versions of `PREDICT(...)` to learn one that yields low `LOSS(...)`. Details can be found in the paper.
 
-
-
-We first describe the proposed programmable joint prediction paradigm. Algorithm 1 shows sample
-code for a part of speech tagger (or generic sequence labeler) under Hamming loss. The algorithm
-takes as input a sequence of examples (e.g., words), and predicts the meaning of each element in
-turn. The ith prediction depends on previous predictions.3
-It uses two underlying library functions,
-PREDICT(...) and LOSS(...). The function PREDICT(...) returns individual predictions based on x
-while LOSS(...) allows the declaration of an arbitrary loss for the point set of predictions. The
-LOSS(...) function and the reference y inputted to PREDICT(...) are only used in the training phase
-and it has no effect in the test phase. Surprisingly, this single library interface is sufficient for both
-testing and training, when augmented to include label “advice” from a training set as a reference
-decision (by the parameter y). This means that a developer only has to specify the desired test time
-behavior and gets training with minor additional decoration. The underlying system works as a
-credit assignment compiler to translate the user-specified decoding function and labeled data into
-updates of the learning model.
-How can you learn a good PREDICT function given just an imperative program like Algorithm 1?
-In the following, we show that it is essential to run the MYRUN(...) function (e.g., Algorithm 1)
-many times, “trying out” different versions of PREDICT(...) to learn one that yields low LOSS(...).
-We begin with formal definitions of joint prediction and a search space.
+### Sequential Tagging Damo in VW
 
 
+### Implementation of MYRUN(x) for the sequntial tagging task
+Now, let's look at an implementation of `MYRUN(x)` in VW for the sequential tagging tasks: [search_sequencetask.cc](https://github.com/JohnLangford/vowpal_wabbit/blob/master/vowpalwabbit/search_sequencetask.cc)
+ 
+    1 void run(Search::search& sch, vector<example*>& ec)
+    2 { Search::predictor P(sch, (ptag)0);
+    3  for (size_t i=0; i<ec.size(); i++)
+    4  { action oracle     = ec[i]->l.multi.label;
+    5    size_t prediction = P.set_tag((ptag)i+1).set_input(*ec[i]).set_oracle(oracle).set_condition_range((ptag)i, sch.get_history_length(), 'p').predict();
+    6    if (sch.output().good())
+    7      sch.output() << sch.pretty_label((uint32_t)prediction) << ' ';
+    8  }
+    9 }
 
-The function PREDICT(...) returns individual predictions, and the LOSS(...) allows the declaration of an arbitrary loss
-for the point set of predictions. The LOSS(...) function is used for facilitating training and has no effect in the test
-phase. The underlying system works as a credit assignment compiler 
-Algorithm 1 shows a sequence labeling implementation un-
-der this library. The algorithm takes as input a sequence of
-examples (e.g., words), and predicts the meaning of each
-element in turn. The ith prediction depends on previous
-predictions.5 Surprisingly, this single library interface is
-sufﬁcient for both testing and training, when augmented
-to include label “advice” from a training set as a reference
-decision (by the parameter ref). This means that a devel-
-oper needs only code desired test time behavior and gets
-training with minor additional decoration. The question
-that arises is how to learn a good PREDICT function given
-just an imperative program like Algorithm 1. We will show
-later that it is essentially to run the MYRUN(...) (Algorithm
-1) function many times, “trying out” different versions of
-PREDICT in order to learn one that yields low LOSS.
-The underlying algorithms behind these library functions
-are search-based structured prediction methods such as
-Searn (Daumé III et al., 2009), DAgger (Ross et al., 2011),
-AggreVaTe (Ross and Bagnell, 2014) or LOLS (Chang
-et al., 2015b). These approaches solve structured predic-
-tion problems by (1) decomposing the production of the
-structured output in terms of an explicit search space (we
-will show later how programs like Algorithm 1 deﬁne the
-search space); and (2) learning hypotheses that control
-a policy that traverse this search space with the goal to
-achieve the minimal loss. These have formal correctness
-guarantees which differ qualitatively from graphical mod-
-els such as the conditional log loss guarantees in CRFs.
+`Search::search&` is a reference to the environment variables.  `vector<example*>& ec` is a sequence of examples. The `PREDICT()` function is provided through a class `Search::predictor`. `(ptag)` is used to decorate calls to the `PREDICT()` function. This is especially useful for graphical models, where a tag is effectively the “name” of a particular variable in the graphical model. In line 4, oracle is the true label and is used as a reference for the prediction during the training. Line 5 calls the `PREDICT()` function and obtain a local prediction. Note that, we do not specify the loss function in the code because it is automatically enabled by a flag (see descriptions later).
+
 
