@@ -1,5 +1,3 @@
-## Implement Your Own Joint Prediction Model
-
 ### Abstraction
   Algorithm 1 MYRUN(X) % for sequence tagging, X: input sequence, Y: output
    1 Y <- []
