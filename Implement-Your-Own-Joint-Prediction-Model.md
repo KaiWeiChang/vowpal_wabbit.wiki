@@ -1,11 +1,12 @@
 ### Abstraction
-  Algorithm 1 MYRUN(X) % for sequence tagging, X: input sequence, Y: output
-   1 Y <- []
-   2 for t = 1 to LEN(X) do
-   3 ref <- X[t].true_label
-   4 Y[t] <- PREDICT(x=examples[t], y=ref , tag=t, condition=[1:t-1])
-   5 LOSS(number of Y[t] != X[t].true_label)
-   6 return Y
+
+    Algorithm 1 MYRUN(X) % for sequence tagging, X: input sequence, Y: output
+    1 Y <- []
+    2 for t = 1 to LEN(X) do
+    3 ref <- X[t].true_label
+    4 Y[t] <- PREDICT(x=examples[t], y=ref , tag=t, condition=[1:t-1])
+    5 LOSS(number of Y[t] != X[t].true_label)
+    6 return Y
 
 We first describe the programmable joint prediction paradigm. 
 Algorithm 1 shows sample code for a generic sequence labeler under Hamming loss. The algorithm takes as input a sequence of examples (e.g., words), and predicts the meaning of each element in turn. The ith prediction depends on previous predictions (in this example, we use the library’s support for generating implicit features based on previous predictions). It uses two underlying library functions, PREDICT(...) and LOSS(...). The function PREDICT(...) returns individual predictions based on x while LOSS(...) allows the declaration of an arbitrary loss for the point set of predictions. The LOSS(...) function and the reference y inputted to PREDICT(...) are only used in the training phase and it has no effect in the test phase.
